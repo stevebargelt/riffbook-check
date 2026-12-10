@@ -1,165 +1,334 @@
-// PROTOTYPE, throwaway. Two screens: Watering (one big blue "Water now" button) and Settings.
-// Switch with the tabs at the top. All state is in memory; nothing is saved.
-// (The earlier A/B/C watering variants are in this branch's git history.)
-import { useState, type CSSProperties, type ReactNode } from "react";
+// PROTOTYPE — throwaway. Settings screen for the plant-watering app.
+// Assumption: phone-first (owner hasn't confirmed phone vs desktop yet).
+// Three radically different variants, switch with ?variant=a|b|c or the bottom bar.
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 type Settings = {
   remindersOn: boolean;
   reminderTime: string;
+  quietStart: string;
+  quietEnd: string;
+  skipAfterRain: boolean;
   units: "ml" | "oz";
-  vacationMode: boolean;
-  vacationUntil: string;
-  wetSoilSnooze: number; // days to push back when soil is still wet
+  defaultInterval: number; // days
+  sound: boolean;
 };
 
-const DEFAULTS: Settings = {
+const initial: Settings = {
   remindersOn: true,
   reminderTime: "08:00",
+  quietStart: "21:00",
+  quietEnd: "07:00",
+  skipAfterRain: true,
   units: "ml",
-  vacationMode: false,
-  vacationUntil: "",
-  wetSoilSnooze: 1,
+  defaultInterval: 3,
+  sound: false,
 };
 
-const BLUE = "#1e6fd9";
+type Props = { s: Settings; set: (p: Partial<Settings>) => void };
 
-function WateringScreen() {
+const VARIANTS: { key: string; name: string; C: (p: Props) => ReactNode }[] = [
+  { key: "a", name: "Grouped list", C: GroupedList },
+  { key: "b", name: "Big cards", C: BigCards },
+  { key: "c", name: "Sentences", C: Sentences },
+];
+
+export function App() {
+  const [variant, setVariant] = useState(
+    () => new URLSearchParams(location.search).get("variant") ?? "a",
+  );
+  const [s, setS] = useState<Settings>(initial);
+  const set = (p: Partial<Settings>) => setS((prev) => ({ ...prev, ...p }));
+
+  useEffect(() => {
+    const url = new URL(location.href);
+    url.searchParams.set("variant", variant);
+    history.replaceState(null, "", url);
+  }, [variant]);
+
+  const V = VARIANTS.find((v) => v.key === variant) ?? VARIANTS[0];
+
   return (
-    <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <button
-        style={{
-          padding: "32px 64px", fontSize: 40, fontWeight: 700, color: "white", background: BLUE,
-          border: "none", borderRadius: 24, boxShadow: `0 8px 24px ${BLUE}55`, cursor: "pointer",
-        }}
-      >
-        Water now
-      </button>
+    <div style={{ minHeight: "100vh", background: "#e8ece9", fontFamily: "system-ui, sans-serif", paddingBottom: 90 }}>
+      <div style={{ display: "flex", gap: 24, justifyContent: "center", alignItems: "flex-start", padding: 24, flexWrap: "wrap" }}>
+        <div style={phone}>
+          <V.C s={s} set={set} />
+        </div>
+        <pre style={statePanel}>
+          {"PROTOTYPE state (in memory)\n\n" + JSON.stringify(s, null, 2)}
+        </pre>
+      </div>
+      <div style={bar}>
+        {VARIANTS.map((v) => (
+          <button
+            key={v.key}
+            onClick={() => setVariant(v.key)}
+            style={{ ...barBtn, ...(v.key === V.key ? barBtnOn : {}) }}
+          >
+            {v.key.toUpperCase()} · {v.name}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
-function Row({ label, hint, children, dim }: { label: string; hint?: string; children: ReactNode; dim?: boolean }) {
+/* ---------- Variant A: classic grouped list ---------- */
+function GroupedList({ s, set }: Props) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px 16px", borderBottom: "1px solid #eee", opacity: dim ? 0.4 : 1 }}>
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 16 }}>{label}</div>
-        {hint && <div style={{ fontSize: 13, color: "#888", marginTop: 2 }}>{hint}</div>}
+    <div style={{ background: "#f2f2f7", minHeight: "100%", padding: "16px 0" }}>
+      <h1 style={{ fontSize: 30, margin: "8px 16px 16px" }}>Settings</h1>
+      <Group title="Reminders">
+        <Row label="Watering reminders">
+          <Toggle on={s.remindersOn} onChange={(v) => set({ remindersOn: v })} />
+        </Row>
+        <Row label="Remind me at">
+          <input type="time" value={s.reminderTime} onChange={(e) => set({ reminderTime: e.target.value })} style={timeInput} />
+        </Row>
+        <Row label="Quiet hours">
+          <span>
+            <input type="time" value={s.quietStart} onChange={(e) => set({ quietStart: e.target.value })} style={timeInput} />
+            {" – "}
+            <input type="time" value={s.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} style={timeInput} />
+          </span>
+        </Row>
+        <Row label="Sound">
+          <Toggle on={s.sound} onChange={(v) => set({ sound: v })} />
+        </Row>
+      </Group>
+      <Group title="Garden">
+        <Row label="Skip after rain">
+          <Toggle on={s.skipAfterRain} onChange={(v) => set({ skipAfterRain: v })} />
+        </Row>
+        <Row label="Default interval">
+          <Stepper value={s.defaultInterval} onChange={(v) => set({ defaultInterval: v })} suffix="d" />
+        </Row>
+        <Row label="Units">
+          <Segmented value={s.units} options={["ml", "oz"]} onChange={(v) => set({ units: v as Settings["units"] })} />
+        </Row>
+      </Group>
+    </div>
+  );
+}
+
+/* ---------- Variant B: big thumb-friendly cards ---------- */
+function BigCards({ s, set }: Props) {
+  return (
+    <div style={{ background: "#0f3d2e", minHeight: "100%", padding: 16, color: "white" }}>
+      <h1 style={{ fontSize: 28, margin: "8px 4px 16px" }}>🌱 Settings</h1>
+      <button
+        onClick={() => set({ remindersOn: !s.remindersOn })}
+        style={{
+          ...card,
+          width: "100%",
+          border: "none",
+          textAlign: "left",
+          background: s.remindersOn ? "#1e88e5" : "#37474f",
+          color: "white",
+          cursor: "pointer",
+        }}
+      >
+        <div style={{ fontSize: 14, opacity: 0.8 }}>Reminders</div>
+        <div style={{ fontSize: 34, fontWeight: 700 }}>{s.remindersOn ? "ON" : "OFF"}</div>
+        <div style={{ fontSize: 14, opacity: 0.8 }}>Tap to {s.remindersOn ? "pause" : "turn on"}</div>
+      </button>
+      <div style={{ ...card, background: "#1b5e45" }}>
+        <div style={{ fontSize: 14, opacity: 0.8 }}>Daily nudge</div>
+        <input
+          type="time"
+          value={s.reminderTime}
+          onChange={(e) => set({ reminderTime: e.target.value })}
+          style={{ fontSize: 40, fontWeight: 700, background: "transparent", color: "white", border: "none", width: "100%" }}
+        />
       </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <BigTile label="Skip after rain" on={s.skipAfterRain} onClick={() => set({ skipAfterRain: !s.skipAfterRain })} icon="🌧️" />
+        <BigTile label="Sound" on={s.sound} onClick={() => set({ sound: !s.sound })} icon="🔔" />
+        <BigTile label={`Units: ${s.units}`} on onClick={() => set({ units: s.units === "ml" ? "oz" : "ml" })} icon="💧" />
+        <div style={{ ...card, background: "#1b5e45", margin: 0, textAlign: "center" }}>
+          <div style={{ fontSize: 13, opacity: 0.8 }}>Water every</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+            <BigRound onClick={() => set({ defaultInterval: Math.max(1, s.defaultInterval - 1) })}>−</BigRound>
+            <span style={{ fontSize: 28, fontWeight: 700 }}>{s.defaultInterval}</span>
+            <BigRound onClick={() => set({ defaultInterval: s.defaultInterval + 1 })}>+</BigRound>
+          </div>
+          <div style={{ fontSize: 13, opacity: 0.8 }}>days</div>
+        </div>
+      </div>
+      <div style={{ ...card, background: "#1b5e45", marginTop: 12, fontSize: 14 }}>
+        Quiet {s.quietStart}–{s.quietEnd}{" "}
+        <span style={{ opacity: 0.6 }}>(tap list variant to edit)</span>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Variant C: settings as plain sentences ---------- */
+function Sentences({ s, set }: Props) {
+  const chip: CSSProperties = {
+    display: "inline-block",
+    padding: "2px 10px",
+    margin: "2px",
+    borderRadius: 8,
+    background: "#fff3c4",
+    border: "1px solid #e0c060",
+    fontWeight: 600,
+    cursor: "pointer",
+    font: "inherit",
+  };
+  return (
+    <div style={{ background: "#fffdf6", minHeight: "100%", padding: 24, fontSize: 22, lineHeight: 1.8, color: "#3b3320", fontFamily: "Georgia, serif" }}>
+      <h1 style={{ fontSize: 26, margin: "0 0 16px" }}>How I garden</h1>
+      <p>
+        <button style={chip} onClick={() => set({ remindersOn: !s.remindersOn })}>
+          {s.remindersOn ? "Remind me" : "Don't remind me"}
+        </button>{" "}
+        to water
+        {s.remindersOn && (
+          <>
+            {" "}at{" "}
+            <input type="time" value={s.reminderTime} onChange={(e) => set({ reminderTime: e.target.value })} style={{ ...chip, width: 120 }} />
+            {" "}
+            <button style={chip} onClick={() => set({ sound: !s.sound })}>
+              {s.sound ? "with a sound" : "silently"}
+            </button>
+          </>
+        )}
+        .
+      </p>
+      <p>
+        Most plants need water every{" "}
+        <button style={chip} onClick={() => set({ defaultInterval: (s.defaultInterval % 14) + 1 })}>
+          {s.defaultInterval} {s.defaultInterval === 1 ? "day" : "days"}
+        </button>
+        .
+      </p>
+      <p>
+        <button style={chip} onClick={() => set({ skipAfterRain: !s.skipAfterRain })}>
+          {s.skipAfterRain ? "Skip" : "Don't skip"}
+        </button>{" "}
+        outdoor plants after it rains.
+      </p>
+      <p>
+        Measure water in{" "}
+        <button style={chip} onClick={() => set({ units: s.units === "ml" ? "oz" : "ml" })}>
+          {s.units === "ml" ? "millilitres" : "ounces"}
+        </button>
+        .
+      </p>
+      <p>
+        Leave me alone from{" "}
+        <input type="time" value={s.quietStart} onChange={(e) => set({ quietStart: e.target.value })} style={{ ...chip, width: 120 }} /> to{" "}
+        <input type="time" value={s.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} style={{ ...chip, width: 120 }} />.
+      </p>
+    </div>
+  );
+}
+
+/* ---------- little bits ---------- */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <div style={{ fontSize: 13, color: "#6d6d72", textTransform: "uppercase", margin: "0 32px 6px" }}>{title}</div>
+      <div style={{ background: "white", borderRadius: 12, margin: "0 16px", overflow: "hidden" }}>{children}</div>
+    </div>
+  );
+}
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderBottom: "1px solid #eee", minHeight: 28 }}>
+      <span>{label}</span>
       {children}
     </div>
   );
 }
-
-function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
     <button
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
       onClick={() => onChange(!on)}
-      style={{ width: 50, height: 30, borderRadius: 15, border: "none", padding: 3, cursor: "pointer", background: on ? BLUE : "#ccc", transition: "background .2s" }}
+      aria-pressed={on}
+      style={{ width: 51, height: 31, borderRadius: 16, border: "none", background: on ? "#34c759" : "#ccc", position: "relative", cursor: "pointer" }}
     >
-      <div style={{ width: 24, height: 24, borderRadius: 12, background: "white", transform: `translateX(${on ? 20 : 0}px)`, transition: "transform .2s" }} />
+      <span style={{ position: "absolute", top: 2, left: on ? 22 : 2, width: 27, height: 27, borderRadius: "50%", background: "white", transition: "left .15s" }} />
+    </button>
+  );
+}
+function Stepper({ value, onChange, suffix }: { value: number; onChange: (v: number) => void; suffix: string }) {
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <button onClick={() => onChange(Math.max(1, value - 1))} style={smallBtn}>−</button>
+      <span style={{ minWidth: 28, textAlign: "center" }}>{value}{suffix}</span>
+      <button onClick={() => onChange(value + 1)} style={smallBtn}>+</button>
+    </span>
+  );
+}
+function Segmented({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+  return (
+    <span style={{ display: "flex", background: "#e5e5ea", borderRadius: 8, padding: 2 }}>
+      {options.map((o) => (
+        <button
+          key={o}
+          onClick={() => onChange(o)}
+          style={{ border: "none", borderRadius: 6, padding: "4px 14px", background: o === value ? "white" : "transparent", cursor: "pointer" }}
+        >
+          {o}
+        </button>
+      ))}
+    </span>
+  );
+}
+function BigTile({ label, on, onClick, icon }: { label: string; on: boolean; onClick: () => void; icon: string }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{ ...card, margin: 0, border: "none", color: "white", cursor: "pointer", background: on ? "#2e7d5b" : "#37474f", textAlign: "left" }}
+    >
+      <div style={{ fontSize: 28 }}>{icon}</div>
+      <div style={{ fontSize: 16, fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: 12, opacity: 0.7 }}>{on ? "on" : "off"}</div>
+    </button>
+  );
+}
+function BigRound({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button onClick={onClick} style={{ width: 40, height: 40, borderRadius: "50%", border: "none", fontSize: 22, cursor: "pointer" }}>
+      {children}
     </button>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section style={{ marginTop: 24 }}>
-      <h2 style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: 1, color: "#888", margin: "0 0 8px 16px" }}>{title}</h2>
-      <div style={{ background: "white", borderRadius: 12, overflow: "hidden", border: "1px solid #eee" }}>{children}</div>
-    </section>
-  );
-}
-
-function SettingsScreen({ s, set }: { s: Settings; set: (patch: Partial<Settings>) => void }) {
-  return (
-    <div style={{ maxWidth: 520, width: "100%", margin: "0 auto", padding: "8px 16px 48px" }}>
-      <h1 style={{ fontSize: 28, margin: "16px 0 0" }}>Settings</h1>
-
-      <Section title="Reminders">
-        <Row label="Watering reminders" hint="A notification when plants are due">
-          <Toggle label="Watering reminders" on={s.remindersOn} onChange={(v) => set({ remindersOn: v })} />
-        </Row>
-        <Row label="Remind me at" dim={!s.remindersOn}>
-          <input type="time" disabled={!s.remindersOn} value={s.reminderTime} onChange={(e) => set({ reminderTime: e.target.value })} style={input} />
-        </Row>
-      </Section>
-
-      <Section title="Watering">
-        <Row label="Units" hint="Used for water amounts">
-          <div style={{ display: "flex", background: "#eee", borderRadius: 8, padding: 2 }}>
-            {(["ml", "oz"] as const).map((u) => (
-              <button
-                key={u}
-                onClick={() => set({ units: u })}
-                style={{ border: "none", borderRadius: 6, padding: "6px 14px", cursor: "pointer", background: s.units === u ? "white" : "transparent", fontWeight: s.units === u ? 600 : 400 }}
-              >
-                {u}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="When soil is still wet" hint="How far to push a plant back">
-          <select value={s.wetSoilSnooze} onChange={(e) => set({ wetSoilSnooze: Number(e.target.value) })} style={input}>
-            {[1, 2, 3, 5].map((d) => (
-              <option key={d} value={d}>+{d} day{d === 1 ? "" : "s"}</option>
-            ))}
-          </select>
-        </Row>
-      </Section>
-
-      <Section title="Away">
-        <Row label="Vacation mode" hint="Pause reminders while you're away">
-          <Toggle label="Vacation mode" on={s.vacationMode} onChange={(v) => set({ vacationMode: v })} />
-        </Row>
-        <Row label="Back on" dim={!s.vacationMode}>
-          <input type="date" disabled={!s.vacationMode} value={s.vacationUntil} onChange={(e) => set({ vacationUntil: e.target.value })} style={input} />
-        </Row>
-      </Section>
-    </div>
-  );
-}
-const input: CSSProperties = { font: "inherit", padding: "6px 8px", borderRadius: 8, border: "1px solid #ccc", background: "white" };
-
-export function App() {
-  const [screen, setScreen] = useState<"watering" | "settings">("watering");
-  const [settings, setSettings] = useState(DEFAULTS);
-  const [showState, setShowState] = useState(false);
-  const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
-
-  return (
-    <main style={{ height: "100vh", display: "flex", flexDirection: "column", fontFamily: "system-ui", background: screen === "settings" ? "#f6f6f8" : "white", overflow: "auto" }}>
-      <nav style={{ display: "flex", justifyContent: "center", gap: 4, padding: 12 }}>
-        {(["watering", "settings"] as const).map((k) => (
-          <button
-            key={k}
-            onClick={() => setScreen(k)}
-            style={{
-              border: "none", borderRadius: 999, padding: "8px 18px", cursor: "pointer", fontSize: 15,
-              background: screen === k ? BLUE : "transparent", color: screen === k ? "white" : "#555",
-            }}
-          >
-            {k === "watering" ? "💧 Watering" : "⚙️ Settings"}
-          </button>
-        ))}
-      </nav>
-
-      {screen === "watering" ? <WateringScreen /> : <SettingsScreen s={settings} set={set} />}
-
-      {/* Prototype-only: shows the in-memory settings so you can see what changed */}
-      <button
-        onClick={() => setShowState((v) => !v)}
-        style={{ position: "fixed", right: 16, bottom: 16, background: "#111", color: "white", border: "none", borderRadius: 999, padding: "6px 12px", cursor: "pointer", fontSize: 13 }}
-      >
-        {showState ? "Hide state" : "State"}
-      </button>
-      {showState && (
-        <pre style={{ position: "fixed", right: 16, bottom: 56, background: "#111", color: "#9f9", fontSize: 12, padding: 12, borderRadius: 8, margin: 0 }}>
-          {JSON.stringify(settings, null, 2)}
-        </pre>
-      )}
-    </main>
-  );
-}
+const phone: CSSProperties = {
+  width: 390,
+  height: 760,
+  overflowY: "auto",
+  borderRadius: 36,
+  border: "10px solid #111",
+  background: "white",
+  boxShadow: "0 10px 40px rgba(0,0,0,.2)",
+};
+const statePanel: CSSProperties = {
+  background: "#1e1e1e",
+  color: "#b5f5c5",
+  padding: 16,
+  borderRadius: 8,
+  fontSize: 13,
+  minWidth: 240,
+  margin: 0,
+};
+const bar: CSSProperties = {
+  position: "fixed",
+  bottom: 16,
+  left: "50%",
+  transform: "translateX(-50%)",
+  display: "flex",
+  gap: 6,
+  padding: 6,
+  background: "rgba(20,20,20,.9)",
+  borderRadius: 999,
+  zIndex: 10,
+};
+const barBtn: CSSProperties = { border: "none", borderRadius: 999, padding: "8px 14px", background: "transparent", color: "white", cursor: "pointer", fontSize: 13 };
+const barBtnOn: CSSProperties = { background: "white", color: "black" };
+const card: CSSProperties = { borderRadius: 20, padding: 16, marginBottom: 12, display: "block" };
+const timeInput: CSSProperties = { border: "none", background: "#f2f2f7", borderRadius: 6, padding: "4px 6px", font: "inherit" };
+const smallBtn: CSSProperties = { width: 30, height: 30, borderRadius: 8, border: "1px solid #ddd", background: "white", cursor: "pointer" };
