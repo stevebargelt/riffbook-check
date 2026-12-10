@@ -3,7 +3,7 @@ export function App() {
   return (
     <main>
       <h1>Plants</h1>
-      <button onClick={() => alert("watered")}>Water</button>
+      <button onClick={() => alert("watered")} style={{ fontSize: 32, padding: "16px 40px" }}>Water</button>
     </main>
   );
 }
