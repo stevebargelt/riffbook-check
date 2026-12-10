@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --bypass-lock",
     "typecheck": "tsc --noEmit --watch"
   },
   "dependencies": {
