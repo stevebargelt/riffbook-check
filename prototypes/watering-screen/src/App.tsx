@@ -1,8 +1,11 @@
 // PROTOTYPE — throwaway. Question: "What should the watering screen look like?"
-// Three structurally different variants of a plant-watering screen, switchable via ?variant=A|B|C
-// (floating bar at the bottom, or ← / → keys). State is in memory only; "Water" is a stub.
+// Owner's context so far: used on a PHONE, standing NEXT TO THE PLANTS, the main job is SEEING
+// WHAT'S DUE TODAY, and the screen should SHOW A CALENDAR. So all three variants are calendars that
+// open on today, phone-width, with big tap targets. They differ in calendar shape:
+//   A = week strip + day list, B = month grid + day sheet, C = scrolling agenda.
+// Switch via ?variant=A|B|C, the bar at the top, or ← / →. In-memory state only; "Water" is a stub.
 // Assumption: no real app exists yet, so the plants below are fake sample data.
-import { Fragment, useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 type Plant = {
   id: string;
@@ -24,154 +27,172 @@ const SEED: Plant[] = [
   { id: "p7", name: "Cactus", room: "Office", emoji: "🌵", everyDays: 21, lastWateredDaysAgo: 4, amountMl: 100 },
 ];
 
+// ── date helpers (day offsets from today; 0 = today) ──
+const TODAY = new Date();
+TODAY.setHours(0, 0, 0, 0);
+const dateAt = (offset: number) => new Date(TODAY.getTime() + offset * 86400000);
+const weekday = (offset: number) => dateAt(offset).toLocaleDateString(undefined, { weekday: "short" });
+const dayNum = (offset: number) => dateAt(offset).getDate();
+const longDate = (offset: number) =>
+  offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : dateAt(offset).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+
 const dueIn = (p: Plant) => p.everyDays - p.lastWateredDaysAgo; // <0 overdue, 0 today
-const dueLabel = (d: number) => (d < 0 ? `${-d}d overdue` : d === 0 ? "Due today" : `In ${d}d`);
-const dueColor = (d: number) => (d < 0 ? "#c0392b" : d === 0 ? "#d68910" : "#7f8c8d");
+// Plants due on a given day. Overdue plants show up on today (offset 0), then repeat on their schedule.
+const dueOn = (plants: Plant[], offset: number) =>
+  plants.filter((p) => {
+    const first = Math.max(dueIn(p), 0);
+    return offset >= first && (offset - first) % p.everyDays === 0;
+  });
+const lateLabel = (p: Plant) => (dueIn(p) < 0 ? `${-dueIn(p)}d late` : "");
 
 type Props = { plants: Plant[]; water: (id: string) => void; snooze: (id: string) => void };
 
-// ───────────────────────── Variant A: Today checklist ─────────────────────────
-// Primary affordance: a to-do list. Grouped Overdue / Today / Upcoming, tap the circle to water.
-function VariantA({ plants, water, snooze }: Props) {
-  const sorted = [...plants].sort((a, b) => dueIn(a) - dueIn(b));
-  const groups: [string, Plant[]][] = [
-    ["Overdue", sorted.filter((p) => dueIn(p) < 0)],
-    ["Today", sorted.filter((p) => dueIn(p) === 0)],
-    ["Upcoming", sorted.filter((p) => dueIn(p) > 0)],
-  ];
-  const todo = groups[0][1].length + groups[1][1].length;
+function Phone({ children, bg = "white" }: { children: ReactNode; bg?: string }) {
   return (
-    <div style={{ maxWidth: 420, margin: "0 auto", padding: 20, fontFamily: "system-ui" }}>
-      <h1 style={{ margin: 0 }}>Water today</h1>
-      <p style={{ color: "#666", marginTop: 4 }}>{todo === 0 ? "All caught up 🎉" : `${todo} plants need water`}</p>
-      {groups.map(([title, list]) =>
-        list.length === 0 ? null : (
-          <section key={title} style={{ marginTop: 20 }}>
-            <h3 style={{ fontSize: 13, textTransform: "uppercase", color: "#888", letterSpacing: 1 }}>{title}</h3>
-            {list.map((p) => (
-              <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: "1px solid #eee" }}>
-                <button
-                  onClick={() => water(p.id)}
-                  title="Mark watered"
-                  style={{ width: 28, height: 28, borderRadius: "50%", border: `2px solid ${dueColor(dueIn(p))}`, background: "white", cursor: "pointer" }}
-                />
-                <span style={{ fontSize: 24 }}>{p.emoji}</span>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600 }}>{p.name}</div>
-                  <div style={{ fontSize: 13, color: "#888" }}>{p.room} · {p.amountMl} ml</div>
-                </div>
-                <div style={{ fontSize: 13, color: dueColor(dueIn(p)) }}>{dueLabel(dueIn(p))}</div>
-                {dueIn(p) <= 0 && (
-                  <button onClick={() => snooze(p.id)} style={{ fontSize: 12, border: "none", background: "none", color: "#888", cursor: "pointer" }}>
-                    Snooze
-                  </button>
-                )}
-              </div>
-            ))}
-          </section>
-        ),
+    <div style={{ width: "100%", maxWidth: 390, height: "100vh", margin: "0 auto", background: bg, display: "flex", flexDirection: "column", fontFamily: "system-ui", boxShadow: "0 0 0 1px #ddd", overflow: "hidden" }}>
+      {children}
+    </div>
+  );
+}
+
+// One plant row with a thumb-sized 💧 when it's actionable (today only).
+function PlantRow({ p, actionable, water, snooze }: { p: Plant; actionable: boolean; water: Props["water"]; snooze: Props["snooze"] }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 68, borderBottom: "1px solid #eee" }}>
+      <span style={{ fontSize: 32 }}>{p.emoji}</span>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontWeight: 600, fontSize: 17 }}>{p.name}</div>
+        <div style={{ fontSize: 13, color: "#888" }}>
+          {p.room} · {p.amountMl} ml {actionable && lateLabel(p) && <b style={{ color: "#c0392b" }}>· {lateLabel(p)}</b>}
+        </div>
+        {actionable && (
+          <button onClick={() => snooze(p.id)} style={{ padding: "4px 0", border: "none", background: "none", color: "#888", fontSize: 13 }}>
+            Still wet, snooze 1d
+          </button>
+        )}
+      </div>
+      {actionable && (
+        <button onClick={() => water(p.id)} style={{ width: 60, height: 60, borderRadius: 16, border: "none", background: "#2e86de", color: "white", fontSize: 26 }}>
+          💧
+        </button>
       )}
     </div>
   );
 }
 
-// ───────────────────────── Variant B: One plant at a time ─────────────────────────
-// Primary affordance: a giant "Water" button. Walk the house plant by plant, like a guided round.
-function VariantB({ plants, water, snooze }: Props) {
-  const queue = [...plants].filter((p) => dueIn(p) <= 0).sort((a, b) => dueIn(a) - dueIn(b));
-  const p = queue[0];
-  const next = [...plants].filter((x) => dueIn(x) > 0).sort((a, b) => dueIn(a) - dueIn(b))[0];
+function DayList({ plants, offset, water, snooze }: Props & { offset: number }) {
+  const list = dueOn(plants, offset);
+  if (list.length === 0) return <p style={{ color: "#888", textAlign: "center", marginTop: 32 }}>{offset === 0 ? "Nothing left today 🎉" : "Nothing due"}</p>;
+  return <>{list.map((p) => <PlantRow key={p.id} p={p} actionable={offset === 0} water={water} snooze={snooze} />)}</>;
+}
+
+// ───────────────────────── Variant A: Week strip + day list ─────────────────────────
+// Top: 7 day pills with a count badge. Below: the selected day's plants (today by default).
+function VariantA(props: Props) {
+  const [sel, setSel] = useState(0);
   return (
-    <div style={{ minHeight: "100vh", background: "linear-gradient(#e8f6ff, #cfe9f7)", fontFamily: "system-ui", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, boxSizing: "border-box", textAlign: "center" }}>
-      {p ? (
-        <>
-          <div style={{ fontSize: 13, color: "#567" }}>{queue.length} left on this round</div>
-          <div style={{ fontSize: 120, margin: "16px 0" }}>{p.emoji}</div>
-          <h1 style={{ margin: 0 }}>{p.name}</h1>
-          <div style={{ color: "#567" }}>{p.room}</div>
-          <div style={{ marginTop: 12, fontSize: 15, color: dueColor(dueIn(p)), fontWeight: 600 }}>{dueLabel(dueIn(p))}</div>
-          <button
-            onClick={() => water(p.id)}
-            style={{ marginTop: 32, width: 180, height: 180, borderRadius: "50%", border: "none", background: "#2e86de", color: "white", fontSize: 22, fontWeight: 700, boxShadow: "0 10px 30px rgba(46,134,222,.4)", cursor: "pointer" }}
-          >
-            💧<br />Water<br />
-            <span style={{ fontSize: 14, fontWeight: 400 }}>{p.amountMl} ml</span>
-          </button>
-          <button onClick={() => snooze(p.id)} style={{ marginTop: 20, background: "none", border: "none", color: "#567", cursor: "pointer", textDecoration: "underline" }}>
-            Skip — soil still wet
-          </button>
-        </>
-      ) : (
-        <>
-          <div style={{ fontSize: 96 }}>✅</div>
-          <h1>Round done</h1>
-          {next && <p style={{ color: "#567" }}>Next up: {next.emoji} {next.name}, {dueLabel(dueIn(next)).toLowerCase()}</p>}
-        </>
-      )}
-    </div>
+    <Phone>
+      <div style={{ padding: "56px 16px 8px", borderBottom: "1px solid #eee" }}>
+        <div style={{ display: "flex", justifyContent: "space-between" }}>
+          {Array.from({ length: 7 }, (_, i) => {
+            const n = dueOn(props.plants, i).length;
+            const on = i === sel;
+            return (
+              <button key={i} onClick={() => setSel(i)} style={{ width: 46, padding: "8px 0", borderRadius: 14, border: "none", background: on ? "#2e86de" : "transparent", color: on ? "white" : "#333", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                <span style={{ fontSize: 11, opacity: 0.8 }}>{i === 0 ? "Today" : weekday(i)}</span>
+                <span style={{ fontSize: 20, fontWeight: 700 }}>{dayNum(i)}</span>
+                <span style={{ fontSize: 11, minHeight: 14 }}>{n > 0 ? "💧".repeat(Math.min(n, 3)) : ""}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", padding: "8px 16px 24px" }}>
+        <h2 style={{ margin: "8px 0" }}>{longDate(sel)}</h2>
+        <DayList {...props} offset={sel} />
+      </div>
+    </Phone>
   );
 }
 
-// ───────────────────────── Variant C: Room map + week strip ─────────────────────────
-// Primary affordance: spatial. Plants live in rooms; a 7-day strip shows when each is due.
-function VariantC({ plants, water }: Props) {
-  const rooms = Array.from(new Set(plants.map((p) => p.room)));
-  const days = ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// ───────────────────────── Variant B: Month grid + bottom sheet ─────────────────────────
+// A month-ish grid (5 weeks from this week) with dots per due plant; the selected day's list sits in a sheet below.
+function VariantB(props: Props) {
+  const [sel, setSel] = useState(0);
+  const startOffset = -((TODAY.getDay() + 6) % 7); // back to Monday
+  const cells = Array.from({ length: 35 }, (_, i) => startOffset + i);
   return (
-    <div style={{ padding: 24, fontFamily: "system-ui", background: "#faf8f3", minHeight: "100vh", boxSizing: "border-box" }}>
-      <h1 style={{ marginTop: 0 }}>Watering plan</h1>
-      <table style={{ borderCollapse: "collapse", width: "100%", maxWidth: 900, background: "white" }}>
-        <thead>
-          <tr>
-            <th style={{ textAlign: "left", padding: 8 }}>Room / plant</th>
-            {days.map((d) => (
-              <th key={d} style={{ padding: 8, fontSize: 13, color: "#888" }}>{d}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rooms.map((room) => (
-            <Fragment key={room}>
-              <tr>
-                <td colSpan={8} style={{ padding: "12px 8px 4px", fontWeight: 700, background: "#f1ede3" }}>{room}</td>
-              </tr>
-              {plants.filter((p) => p.room === room).map((p) => {
-                const d = Math.max(dueIn(p), 0);
-                return (
-                  <tr key={p.id} style={{ borderBottom: "1px solid #eee" }}>
-                    <td style={{ padding: 8 }}>{p.emoji} {p.name}</td>
-                    {days.map((_, i) => (
-                      <td key={i} style={{ textAlign: "center", padding: 4 }}>
-                        {i === d ? (
-                          i === 0 ? (
-                            <button
-                              onClick={() => water(p.id)}
-                              style={{ border: "none", borderRadius: 6, padding: "4px 8px", background: dueIn(p) < 0 ? "#c0392b" : "#2e86de", color: "white", cursor: "pointer" }}
-                            >
-                              💧 {dueIn(p) < 0 ? `${-dueIn(p)}d late` : "now"}
-                            </button>
-                          ) : (
-                            <span title={`${p.amountMl} ml`}>💧</span>
-                          )
-                        ) : null}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </Fragment>
+    <Phone bg="#f6f7f9">
+      <div style={{ padding: "56px 12px 8px" }}>
+        <h2 style={{ margin: "0 4px 8px" }}>{TODAY.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, textAlign: "center" }}>
+          {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
+            <div key={i} style={{ fontSize: 11, color: "#999" }}>{d}</div>
           ))}
-        </tbody>
-      </table>
-    </div>
+          {cells.map((o) => {
+            const past = o < 0;
+            const n = past ? 0 : dueOn(props.plants, o).length;
+            const on = o === sel;
+            return (
+              <button key={o} disabled={past} onClick={() => setSel(o)} style={{ height: 46, borderRadius: 10, border: o === 0 ? "2px solid #2e86de" : "none", background: on ? "#2e86de" : "white", color: on ? "white" : past ? "#ccc" : "#333", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2 }}>
+                <span style={{ fontSize: 15, fontWeight: o === 0 ? 700 : 400 }}>{dayNum(o)}</span>
+                <span style={{ display: "flex", gap: 2 }}>
+                  {Array.from({ length: Math.min(n, 4) }, (_, k) => (
+                    <span key={k} style={{ width: 5, height: 5, borderRadius: "50%", background: on ? "white" : "#2e86de" }} />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", background: "white", borderRadius: "20px 20px 0 0", boxShadow: "0 -4px 16px rgba(0,0,0,.06)", padding: "12px 16px 24px" }}>
+        <div style={{ width: 40, height: 4, background: "#ddd", borderRadius: 2, margin: "0 auto 8px" }} />
+        <h3 style={{ margin: "4px 0" }}>{longDate(sel)} · {dueOn(props.plants, sel).length} plants</h3>
+        <DayList {...props} offset={sel} />
+      </div>
+    </Phone>
+  );
+}
+
+// ───────────────────────── Variant C: Agenda ─────────────────────────
+// One continuous scroll: a big "Today" block you act on, then the next 14 days as compact headed sections.
+function VariantC(props: Props) {
+  const today = dueOn(props.plants, 0);
+  return (
+    <Phone bg="#faf8f3">
+      <div style={{ flex: 1, overflowY: "auto", padding: "56px 16px 24px" }}>
+        <div style={{ background: "white", borderRadius: 20, padding: "16px 16px 4px", boxShadow: "0 2px 12px rgba(0,0,0,.06)" }}>
+          <div style={{ fontSize: 13, color: "#888" }}>{dateAt(0).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</div>
+          <h1 style={{ margin: "2px 0 8px" }}>{today.length === 0 ? "All watered 🎉" : `${today.length} to water today`}</h1>
+          <DayList {...props} offset={0} />
+        </div>
+        {Array.from({ length: 14 }, (_, i) => i + 1).map((o) => {
+          const list = dueOn(props.plants, o);
+          return (
+            <div key={o} style={{ display: "flex", gap: 12, padding: "12px 4px", borderBottom: "1px solid #ece8de", opacity: list.length ? 1 : 0.4 }}>
+              <div style={{ width: 44, textAlign: "center" }}>
+                <div style={{ fontSize: 11, color: "#999" }}>{weekday(o)}</div>
+                <div style={{ fontSize: 20, fontWeight: 700 }}>{dayNum(o)}</div>
+              </div>
+              <div style={{ flex: 1, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                {list.length === 0 ? <span style={{ color: "#aaa", fontSize: 13 }}>—</span> : list.map((p) => (
+                  <span key={p.id} style={{ background: "#e4eef7", borderRadius: 999, padding: "4px 10px", fontSize: 13 }}>{p.emoji} {p.name}</span>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Phone>
   );
 }
 
 // ───────────────────────── Switcher + state ─────────────────────────
 const VARIANTS = [
-  { key: "A", name: "Today checklist", C: VariantA },
-  { key: "B", name: "One at a time", C: VariantB },
-  { key: "C", name: "Room plan / week", C: VariantC },
+  { key: "A", name: "Week strip", C: VariantA },
+  { key: "B", name: "Month grid", C: VariantB },
+  { key: "C", name: "Agenda", C: VariantC },
 ];
 
 function readVariant() {
@@ -214,21 +235,19 @@ export function App() {
 
   const current = VARIANTS.find((x) => x.key === variant)!;
   const Current = current.C;
-  const due = plants.filter((p) => dueIn(p) <= 0).length;
 
   return (
-    <>
-      <Current plants={plants} water={water} snooze={snooze} />
-      <div style={{ height: 80 }} />
-      <div style={{ position: "fixed", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 8, background: "#111", color: "white", borderRadius: 999, padding: "6px 10px", fontFamily: "system-ui", fontSize: 13, boxShadow: "0 4px 16px rgba(0,0,0,.3)", zIndex: 9999 }}>
+    <div style={{ background: "#e9e9e9", minHeight: "100vh" }}>
+      <Current key={variant} plants={plants} water={water} snooze={snooze} />
+      <div style={{ position: "fixed", top: 8, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 6, background: "#111", color: "white", borderRadius: 999, padding: "4px 8px", fontFamily: "system-ui", fontSize: 12, boxShadow: "0 4px 16px rgba(0,0,0,.3)", zIndex: 9999, whiteSpace: "nowrap" }}>
         <button onClick={() => go(-1)} style={pill}>←</button>
-        <span style={{ minWidth: 150, textAlign: "center" }}>{current.key} ({current.name})</span>
+        <span>{current.key} ({current.name})</span>
         <button onClick={() => go(1)} style={pill}>→</button>
-        <span style={{ opacity: 0.6, marginLeft: 6 }}>due: {due} · {log[0] ?? "no actions yet"}</span>
+        <span style={{ opacity: 0.6 }}>today {dueOn(plants, 0).length} · {log[0] ?? "—"}</span>
         <button onClick={() => { setPlants(SEED); setLog([]); }} style={pill}>reset</button>
       </div>
-    </>
+    </div>
   );
 }
 
-const pill: CSSProperties = { background: "#333", color: "white", border: "none", borderRadius: 999, padding: "4px 10px", cursor: "pointer" };
+const pill: CSSProperties = { background: "#333", color: "white", border: "none", borderRadius: 999, padding: "3px 8px", cursor: "pointer" };
