@@ -49,7 +49,7 @@ function WaterAllButton({ plants, waterAll, style }: { plants: Plant[]; waterAll
       disabled={n === 0}
       style={{
         border: "none", borderRadius: 999, padding: "8px 14px", fontSize: 15, fontWeight: 700, cursor: n ? "pointer" : "default",
-        background: n ? blue : "#d6ddd8", color: n ? "#fff" : "#8a958e", ...style,
+        background: n ? green : "#d6ddd8", color: n ? "#fff" : "#8a958e", ...style,
       }}
     >
       💧 Water all{n ? ` (${n})` : ""}
