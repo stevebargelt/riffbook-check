@@ -1,9 +1,11 @@
-// The prototype starts here: replace this with the screen being talked through.
+// PROTOTYPE (throwaway): watering screen, on branch riffbook/11, never merged.
 export function App() {
   return (
     <main>
-      <h1>Prototype</h1>
-      <p>The prototype's Job is writing it.</p>
+      <h1>Plants</h1>
+      <button type="button" onClick={() => alert("watered")}>
+        Water
+      </button>
     </main>
   );
 }
